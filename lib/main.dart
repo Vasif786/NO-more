@@ -1,7 +1,10 @@
+import 'dart:typed_data';
+import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:syncfusion_flutter_pdfviewer/pdfviewer.dart';
+import 'package:pdfx/pdfx.dart';
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/foundation.dart'; // for kIsWeb
+import 'package:path_provider/path_provider.dart';
+import 'package:flutter/foundation.dart';
 
 void main() {
   runApp(const MyApp());
@@ -12,38 +15,50 @@ class MyApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
+    return const MaterialApp(
       debugShowCheckedModeBanner: false,
-      home: const PdfScreen(),
+      home: PdfImageViewer(),
     );
   }
 }
 
-class PdfScreen extends StatefulWidget {
-  const PdfScreen({super.key});
+class PdfImageViewer extends StatefulWidget {
+  const PdfImageViewer({super.key});
 
   @override
-  State<PdfScreen> createState() => _PdfScreenState();
+  State<PdfImageViewer> createState() => _PdfImageViewerState();
 }
 
-class _PdfScreenState extends State<PdfScreen> {
-  final PdfViewerController _controller = PdfViewerController();
+class _PdfImageViewerState extends State<PdfImageViewer> {
+  PdfController? _controller;
+  Uint8List? pdfBytes;
 
-  Uint8List? _pdfBytes;
   bool isRTL = true;
+  PageController pageController = PageController();
 
-  // 📂 Pick PDF (Mobile + Web)
+  // 📂 Pick + Store PDF
   Future<void> pickPdf() async {
     final result = await FilePicker.platform.pickFiles(
       type: FileType.custom,
       allowedExtensions: ['pdf'],
-      withData: true, // 🔥 important for web
+      withData: true,
     );
 
-    if (result != null && result.files.single.bytes != null) {
-      setState(() {
-        _pdfBytes = result.files.single.bytes;
-      });
+    if (result != null) {
+      pdfBytes = result.files.single.bytes;
+
+      // 🔥 Save inside app (mobile only)
+      if (!kIsWeb) {
+        final dir = await getApplicationDocumentsDirectory();
+        final file = File("${dir.path}/saved.pdf");
+        await file.writeAsBytes(pdfBytes!);
+      }
+
+      _controller = PdfController(
+        document: PdfDocument.openData(pdfBytes!),
+      );
+
+      setState(() {});
     }
   }
 
@@ -53,9 +68,8 @@ class _PdfScreenState extends State<PdfScreen> {
       textDirection: isRTL ? TextDirection.rtl : TextDirection.ltr,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text("PDF Slide Viewer"),
+          title: const Text("Stretch PDF Viewer"),
           actions: [
-            // 🔁 RTL / LTR toggle
             IconButton(
               icon: const Icon(Icons.swap_horiz),
               onPressed: () {
@@ -64,35 +78,31 @@ class _PdfScreenState extends State<PdfScreen> {
                 });
               },
             ),
-
-            // 📂 Pick PDF
             IconButton(
               icon: const Icon(Icons.upload_file),
               onPressed: pickPdf,
             ),
           ],
         ),
-
-        body: _pdfBytes == null
+        body: pdfBytes == null
             ? const Center(child: Text("Upload PDF"))
-            : SfPdfViewer.memory(
-                _pdfBytes!,
-                controller: _controller,
+            : PdfView.builder(
+                controller: _controller!,
+                scrollDirection: Axis.horizontal,
 
-                // 🔥 SLIDE EFFECT
-                pageLayoutMode: PdfPageLayoutMode.single,
+                // 🔥 Slide effect
+                pageSnapping: true,
 
-                // 🔥 HORIZONTAL SWIPE
-                scrollDirection: PdfScrollDirection.horizontal,
-
-                // 🔥 AUTO FIT
-                onDocumentLoaded: (details) {
-                  _controller.zoomLevel = 1.0;
+                itemBuilder: (context, pageImage, index) {
+                  return SizedBox(
+                    width: double.infinity,
+                    height: double.infinity,
+                    child: Image(
+                      image: MemoryImage(pageImage.bytes),
+                      fit: BoxFit.fill, // 🔥 EXACT STRETCH
+                    ),
+                  );
                 },
-
-                // Optional UI
-                canShowScrollHead: true,
-                canShowScrollStatus: true,
               ),
       ),
     );
